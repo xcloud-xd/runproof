@@ -1,20 +1,21 @@
--- Runproof 0001_init
+﻿-- Runproof 0001_init
 -- All access goes through SECURITY DEFINER functions; tables are not readable by anon directly.
 create extension if not exists pg_trgm;
 create extension if not exists pgcrypto;
+create schema if not exists runproof;
 
-create table if not exists public.categories (
+create table if not exists runproof.categories (
   slug  text primary key,
   name  text not null,
   blurb text not null default '',
   sort  int  not null default 0
 );
 
-create table if not exists public.entries (
+create table if not exists runproof.entries (
   id               uuid primary key default gen_random_uuid(),
   slug             text not null unique,
   kind             text not null check (kind in ('skill','mcp_server','plugin')),
-  category_slug    text references public.categories(slug),
+  category_slug    text references runproof.categories(slug),
   name             text not null,
   vendor           text,
   summary          text not null,
@@ -44,15 +45,15 @@ create table if not exists public.entries (
   updated_at       timestamptz not null default now()
 );
 
-create index if not exists entries_search_idx on public.entries using gin (
+create index if not exists entries_search_idx on runproof.entries using gin (
   (setweight(to_tsvector('english', name), 'A') || setweight(to_tsvector('english', summary), 'B'))
 );
-create index if not exists entries_trgm_idx on public.entries using gin ((name || ' ' || summary) gin_trgm_ops);
-create index if not exists entries_kind_idx on public.entries (kind);
-create index if not exists entries_cat_idx on public.entries (category_slug);
-create index if not exists entries_perms_idx on public.entries using gin (permissions);
+create index if not exists entries_trgm_idx on runproof.entries using gin ((name || ' ' || summary) gin_trgm_ops);
+create index if not exists entries_kind_idx on runproof.entries (kind);
+create index if not exists entries_cat_idx on runproof.entries (category_slug);
+create index if not exists entries_perms_idx on runproof.entries using gin (permissions);
 
-create table if not exists public.test_runs (
+create table if not exists runproof.test_runs (
   id              uuid primary key default gen_random_uuid(),
   entry_slug      text not null,
   version         text,
@@ -65,21 +66,21 @@ create table if not exists public.test_runs (
   log_excerpt     text,
   created_at      timestamptz not null default now()
 );
-create index if not exists test_runs_slug_idx on public.test_runs (entry_slug, created_at desc);
+create index if not exists test_runs_slug_idx on runproof.test_runs (entry_slug, created_at desc);
 
-create table if not exists public.visitors (
+create table if not exists runproof.visitors (
   token_hash text primary key,
   created_at timestamptz not null default now(),
   last_seen  timestamptz not null default now()
 );
 
-create table if not exists public.stacks (
-  visitor_hash text primary key references public.visitors(token_hash) on delete cascade,
+create table if not exists runproof.stacks (
+  visitor_hash text primary key references runproof.visitors(token_hash) on delete cascade,
   entry_slugs  text[] not null default '{}',
   updated_at   timestamptz not null default now()
 );
 
-create table if not exists public.generations (
+create table if not exists runproof.generations (
   id           uuid primary key default gen_random_uuid(),
   visitor_hash text,
   kind         text not null,
@@ -91,9 +92,9 @@ create table if not exists public.generations (
   zip          bytea not null,
   created_at   timestamptz not null default now()
 );
-create index if not exists generations_visitor_idx on public.generations (visitor_hash, created_at desc);
+create index if not exists generations_visitor_idx on runproof.generations (visitor_hash, created_at desc);
 
-create table if not exists public.subscribers (
+create table if not exists runproof.subscribers (
   id                     uuid primary key default gen_random_uuid(),
   email                  text unique,
   stripe_customer_id     text unique,
@@ -106,7 +107,7 @@ create table if not exists public.subscribers (
   updated_at             timestamptz not null default now()
 );
 
-create table if not exists public.reports (
+create table if not exists runproof.reports (
   id             uuid primary key default gen_random_uuid(),
   entry_slug     text not null,
   reason         text not null check (reason in ('broken','outdated','malicious','license','other')),
@@ -116,47 +117,47 @@ create table if not exists public.reports (
   created_at     timestamptz not null default now()
 );
 
-create table if not exists public.rate_limits (
+create table if not exists runproof.rate_limits (
   key          text primary key,
   window_start timestamptz not null default now(),
   count        int not null default 0
 );
 
-create table if not exists public.events (
+create table if not exists runproof.events (
   id         bigserial primary key,
   kind       text not null,
   payload    jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
-create index if not exists events_kind_idx on public.events (kind, created_at desc);
+create index if not exists events_kind_idx on runproof.events (kind, created_at desc);
 
-create table if not exists public.app_secrets (
+create table if not exists runproof.app_secrets (
   name  text primary key,
   value text not null
 );
-insert into public.app_secrets (name, value)
+insert into runproof.app_secrets (name, value)
 values ('rpc_secret', encode(gen_random_bytes(24), 'hex'))
 on conflict (name) do nothing;
 
 -- Lock everything down: anon/authenticated get no table privileges.
-alter table public.categories  enable row level security;
-alter table public.entries     enable row level security;
-alter table public.test_runs   enable row level security;
-alter table public.visitors    enable row level security;
-alter table public.stacks      enable row level security;
-alter table public.generations enable row level security;
-alter table public.subscribers enable row level security;
-alter table public.reports     enable row level security;
-alter table public.rate_limits enable row level security;
-alter table public.events      enable row level security;
-alter table public.app_secrets enable row level security;
+alter table runproof.categories  enable row level security;
+alter table runproof.entries     enable row level security;
+alter table runproof.test_runs   enable row level security;
+alter table runproof.visitors    enable row level security;
+alter table runproof.stacks      enable row level security;
+alter table runproof.generations enable row level security;
+alter table runproof.subscribers enable row level security;
+alter table runproof.reports     enable row level security;
+alter table runproof.rate_limits enable row level security;
+alter table runproof.events      enable row level security;
+alter table runproof.app_secrets enable row level security;
 
-revoke all on all tables in schema public from anon, authenticated;
-revoke all on all sequences in schema public from anon, authenticated;
-alter default privileges in schema public revoke all on tables from anon, authenticated;
+revoke all on all tables in schema runproof from anon, authenticated;
+revoke all on all sequences in schema runproof from anon, authenticated;
+alter default privileges in schema runproof revoke all on tables from anon, authenticated;
 
 create or replace function public.assert_rpc_secret(p_secret text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = runproof, public as $$
 begin
   if p_secret is null or p_secret <> (select value from app_secrets where name = 'rpc_secret') then
     raise exception 'unauthorized' using errcode = '42501';
@@ -171,8 +172,8 @@ create or replace function public.search_entries(
   perms text[] default null,
   only_tested boolean default false,
   lim int default 30
-) returns setof public.entries
-language sql stable security definer set search_path = public as $$
+) returns setof runproof.entries
+language sql stable security definer set search_path = runproof, public as $$
   select e.*
   from entries e
   where (kinds is null or e.kind = any (kinds))
@@ -201,14 +202,14 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.get_entry(p_slug text)
-returns setof public.entries
-language sql stable security definer set search_path = public as $$
+returns setof runproof.entries
+language sql stable security definer set search_path = runproof, public as $$
   select * from entries where slug = p_slug limit 1;
 $$;
 
 create or replace function public.list_categories()
 returns table (slug text, name text, blurb text, entry_count bigint)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = runproof, public as $$
   select c.slug, c.name, c.blurb, count(e.id)
   from categories c left join entries e on e.category_slug = c.slug
   group by c.slug, c.name, c.blurb, c.sort
@@ -216,7 +217,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.catalog_stats()
-returns jsonb language sql stable security definer set search_path = public as $$
+returns jsonb language sql stable security definer set search_path = runproof, public as $$
   select jsonb_build_object(
     'entries', (select count(*) from entries),
     'tested', (select count(*) from entries where test_status = 'pass'),
@@ -229,7 +230,7 @@ $$;
 -- ---------- visitor state ----------
 
 create or replace function public.save_stack(p_token text, p_slugs text[])
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = runproof, public as $$
 declare h text;
 begin
   if p_token is null or length(p_token) < 16 then raise exception 'bad token'; end if;
@@ -241,7 +242,7 @@ begin
 end $$;
 
 create or replace function public.get_stack(p_token text)
-returns text[] language plpgsql stable security definer set search_path = public as $$
+returns text[] language plpgsql stable security definer set search_path = runproof, public as $$
 declare h text; s text[];
 begin
   if p_token is null or length(p_token) < 16 then return '{}'; end if;
@@ -251,7 +252,7 @@ begin
 end $$;
 
 create or replace function public.count_generations(p_token text)
-returns int language plpgsql stable security definer set search_path = public as $$
+returns int language plpgsql stable security definer set search_path = runproof, public as $$
 declare h text;
 begin
   if p_token is null or length(p_token) < 16 then return 0; end if;
@@ -261,7 +262,7 @@ end $$;
 
 create or replace function public.create_generation(
   p_token text, p_payload jsonb, p_zip_b64 text
-) returns uuid language plpgsql security definer set search_path = public as $$
+) returns uuid language plpgsql security definer set search_path = runproof, public as $$
 declare h text; new_id uuid;
 begin
   if p_token is null or length(p_token) < 16 then raise exception 'bad token'; end if;
@@ -282,7 +283,7 @@ begin
 end $$;
 
 create or replace function public.get_generation(p_id uuid, p_token text)
-returns jsonb language plpgsql stable security definer set search_path = public as $$
+returns jsonb language plpgsql stable security definer set search_path = runproof, public as $$
 declare h text; g record;
 begin
   if p_token is null or length(p_token) < 16 then return null; end if;
@@ -299,7 +300,7 @@ end $$;
 -- ---------- rate limit ----------
 
 create or replace function public.bump_rate(p_key text, p_window_seconds int)
-returns int language plpgsql security definer set search_path = public as $$
+returns int language plpgsql security definer set search_path = runproof, public as $$
 declare v int;
 begin
   insert into rate_limits (key, window_start, count) values (p_key, now(), 1)
@@ -315,7 +316,7 @@ end $$;
 -- ---------- pro entitlement ----------
 
 create or replace function public.issue_pro_token(p_secret text, p_email text, p_customer_id text, p_subscription_id text, p_status text, p_period_end timestamptz, p_token text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = runproof, public as $$
 declare h text;
 begin
   perform assert_rpc_secret(p_secret);
@@ -332,7 +333,7 @@ begin
 end $$;
 
 create or replace function public.set_subscriber_status(p_secret text, p_customer_id text, p_status text, p_period_end timestamptz)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = runproof, public as $$
 begin
   perform assert_rpc_secret(p_secret);
   update subscribers set status = p_status,
@@ -341,7 +342,7 @@ begin
 end $$;
 
 create or replace function public.entitlement(p_token text)
-returns text language plpgsql stable security definer set search_path = public as $$
+returns text language plpgsql stable security definer set search_path = runproof, public as $$
 declare h text; s record;
 begin
   if p_token is null or length(p_token) < 16 then return 'free'; end if;
@@ -355,7 +356,7 @@ end $$;
 -- ---------- reports / events ----------
 
 create or replace function public.report_entry(p_slug text, p_reason text, p_body text, p_email text)
-returns uuid language plpgsql security definer set search_path = public as $$
+returns uuid language plpgsql security definer set search_path = runproof, public as $$
 declare new_id uuid;
 begin
   insert into reports (entry_slug, reason, body, reporter_email)
@@ -365,7 +366,7 @@ begin
 end $$;
 
 create or replace function public.log_event(p_kind text, p_payload jsonb default '{}'::jsonb)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = runproof, public as $$
 begin
   insert into events (kind, payload) values (left(p_kind, 60), coalesce(p_payload, '{}'::jsonb));
 end $$;
@@ -375,7 +376,7 @@ end $$;
 create or replace function public.record_test(
   p_secret text, p_slug text, p_version text, p_status text, p_failure_class text,
   p_duration_ms int, p_tools jsonb, p_log text
-) returns void language plpgsql security definer set search_path = public as $$
+) returns void language plpgsql security definer set search_path = runproof, public as $$
 begin
   perform assert_rpc_secret(p_secret);
   insert into test_runs (entry_slug, version, runner, status, failure_class, duration_ms, tool_count, tools, log_excerpt)

@@ -1,21 +1,22 @@
+﻿create schema if not exists runproof;
 -- Runproof 0002: seeding, admin, quotas, entitlement fixes
 
-alter table public.entries add column if not exists permissions_source text not null default 'declared';
-alter table public.entries add column if not exists replaces_slug text;
-alter table public.entries add column if not exists quality_score int not null default 0;
-alter table public.entries add column if not exists readme_excerpt text;
+alter table runproof.entries add column if not exists permissions_source text not null default 'declared';
+alter table runproof.entries add column if not exists replaces_slug text;
+alter table runproof.entries add column if not exists quality_score int not null default 0;
+alter table runproof.entries add column if not exists readme_excerpt text;
 
-alter table public.test_runs add column if not exists evidence jsonb;
-alter table public.generations add column if not exists spec jsonb;
-alter table public.generations add column if not exists validation jsonb;
-alter table public.subscribers add column if not exists email_alerts boolean not null default true;
+alter table runproof.test_runs add column if not exists evidence jsonb;
+alter table runproof.generations add column if not exists spec jsonb;
+alter table runproof.generations add column if not exists validation jsonb;
+alter table runproof.subscribers add column if not exists email_alerts boolean not null default true;
 
-create index if not exists entries_score_idx on public.entries (quality_score desc, stars desc nulls last);
-create index if not exists entries_status_idx on public.entries (test_status, tested_at desc);
+create index if not exists entries_score_idx on runproof.entries (quality_score desc, stars desc nulls last);
+create index if not exists entries_status_idx on runproof.entries (test_status, tested_at desc);
 
 -- entitlement must respect the paid period
 create or replace function public.entitlement(p_token text)
-returns text language plpgsql stable security definer set search_path = public as $$
+returns text language plpgsql stable security definer set search_path = runproof, public as $$
 declare h text; s record;
 begin
   if p_token is null or length(p_token) < 16 then return 'free'; end if;
@@ -30,7 +31,7 @@ end $$;
 -- quota is per billing window, not lifetime
 drop function if exists public.count_generations(text);
 create or replace function public.count_generations(p_token text, p_since timestamptz default null)
-returns int language plpgsql stable security definer set search_path = public as $$
+returns int language plpgsql stable security definer set search_path = runproof, public as $$
 declare h text;
 begin
   if p_token is null or length(p_token) < 16 then return 0; end if;
@@ -43,14 +44,14 @@ begin
 end $$;
 
 create or replace function public.get_entries_by_slugs(p_slugs text[])
-returns setof public.entries
-language sql stable security definer set search_path = public as $$
+returns setof runproof.entries
+language sql stable security definer set search_path = runproof, public as $$
   select e.* from entries e where e.slug = any (coalesce(p_slugs, '{}'));
 $$;
 
 create or replace function public.list_entries_by_category(p_category text, p_lim int default 60)
-returns setof public.entries
-language sql stable security definer set search_path = public as $$
+returns setof runproof.entries
+language sql stable security definer set search_path = runproof, public as $$
   select e.* from entries e
   where e.category_slug = p_category
   order by (e.test_status = 'pass') desc, e.quality_score desc, e.stars desc nulls last
@@ -58,8 +59,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.recent_tested(p_lim int default 6)
-returns setof public.entries
-language sql stable security definer set search_path = public as $$
+returns setof runproof.entries
+language sql stable security definer set search_path = runproof, public as $$
   select e.* from entries e
   where e.test_status in ('pass','partial') and e.tested_at is not null
   order by e.tested_at desc
@@ -70,7 +71,7 @@ $$;
 
 create or replace function public.upsert_category(
   p_secret text, p_slug text, p_name text, p_blurb text, p_sort int
-) returns void language plpgsql security definer set search_path = public as $$
+) returns void language plpgsql security definer set search_path = runproof, public as $$
 begin
   perform assert_rpc_secret(p_secret);
   insert into categories (slug, name, blurb, sort) values (p_slug, p_name, coalesce(p_blurb,''), coalesce(p_sort,0))
@@ -78,7 +79,7 @@ begin
 end $$;
 
 create or replace function public.upsert_entry(p_secret text, p_entry jsonb)
-returns text language plpgsql security definer set search_path = public as $$
+returns text language plpgsql security definer set search_path = runproof, public as $$
 declare s text;
 begin
   perform assert_rpc_secret(p_secret);
@@ -164,7 +165,7 @@ end $$;
 -- ---------- admin (secret-gated) ----------
 
 create or replace function public.admin_list_reports(p_secret text, p_status text default 'open', p_lim int default 50)
-returns setof public.reports language plpgsql stable security definer set search_path = public as $$
+returns setof runproof.reports language plpgsql stable security definer set search_path = runproof, public as $$
 begin
   perform assert_rpc_secret(p_secret);
   return query select * from reports r
@@ -173,7 +174,7 @@ begin
 end $$;
 
 create or replace function public.resolve_report(p_secret text, p_id uuid, p_status text, p_note text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = runproof, public as $$
 begin
   perform assert_rpc_secret(p_secret);
   update reports set status = p_status where id = p_id;
@@ -181,7 +182,7 @@ begin
 end $$;
 
 create or replace function public.admin_hide_entry(p_secret text, p_slug text, p_reason text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = runproof, public as $$
 begin
   perform assert_rpc_secret(p_secret);
   update entries set archived = true, test_status = 'blocked', known_gaps = array_append(known_gaps, 'Hidden: ' || left(coalesce(p_reason,'takedown'),200)), updated_at = now()
@@ -192,13 +193,13 @@ end $$;
 -- ---------- housekeeping ----------
 
 create or replace function public.prune_rate_limits(p_older_than_hours int default 48)
-returns int language sql security definer set search_path = public as $$
+returns int language sql security definer set search_path = runproof, public as $$
   with gone as (delete from rate_limits where window_start < now() - make_interval(hours => coalesce(p_older_than_hours,48)) returning 1)
   select count(*)::int from gone;
 $$;
 
 create or replace function public.set_email_alerts(p_token text, p_enabled boolean)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = runproof, public as $$
 declare h text;
 begin
   if p_token is null or length(p_token) < 16 then raise exception 'bad token'; end if;
