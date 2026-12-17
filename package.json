@@ -1,0 +1,43 @@
+{
+  "name": "runproof",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run -c config/vitest.config.mts",
+    "test:watch": "vitest -c config/vitest.config.mts",
+    "test:e2e": "playwright test -c config/playwright.config.ts",
+    "discover": "tsx scripts/discover.ts",
+    "enrich": "tsx scripts/enrich.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "seed": "tsx scripts/seed.ts",
+    "verify:templates": "tsx scripts/verify-templates.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "clsx": "^2.1.1",
+    "fflate": "^0.8.2",
+    "lucide-react": "^0.548.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "stripe": "^19.3.0",
+    "tailwind-merge": "^3.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.4",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
